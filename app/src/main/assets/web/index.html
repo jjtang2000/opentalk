@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#5b6ef5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>OpenTalk · 英语口语陪练</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 状态栏 -->
+  <div class="statusbar">
+    <span class="sb-time" id="clock">9:41</span>
+    <span class="sb-brand">OpenTalk</span>
+    <span class="sb-icons"><span class="sb-battery"></span></span>
+  </div>
+
+  <!-- 顶部标题栏 -->
+  <header class="appbar">
+    <div class="appbar-title" id="pageTitle">AI 陪练</div>
+    <div class="appbar-right">
+      <span class="engine-chip" id="engineChip"><i></i><span>演示模式</span></span>
+      <button class="icon-btn" id="settingsBtn" aria-label="设置">
+        <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 页面容器 -->
+  <main class="pages">
+
+    <!-- ============ 1. AI 陪练对话 ============ -->
+    <section class="page active" id="page-chat">
+      <div class="chat-topic" id="chatTopic">
+        <span class="topic-label">自由对话 · 想到就说</span>
+        <div class="topic-chips">
+          <button class="chip" data-topic="daily">日常寒暄</button>
+          <button class="chip" data-topic="travel">旅行</button>
+          <button class="chip" data-topic="work">职场</button>
+          <button class="chip" data-topic="food">美食</button>
+        </div>
+      </div>
+      <div class="chat-scroll" id="chatScroll">
+        <div class="chat-intro">
+          <div class="bot-avatar">O</div>
+          <div class="intro-bubble">
+            Hi! I'm your English pal. 不用打字，直接开口说，我会边听边回应——我说话时你随时可以打断我 😊
+          </div>
+        </div>
+        <div id="chatMessages"></div>
+      </div>
+      <div class="chat-compose">
+        <div class="live-transcript" id="liveTranscript" hidden></div>
+        <div class="compose-row">
+          <button class="mic-btn" id="chatMicBtn" aria-label="按住说话">
+            <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
+          </button>
+          <input class="text-input" id="chatTextInput" placeholder="也可以打字聊天…" autocomplete="off">
+          <button class="send-btn" id="chatSendBtn" aria-label="发送">
+            <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z"/></svg>
+          </button>
+        </div>
+        <div class="compose-hint" id="composeHint">点击麦克风开始说话，再次点击结束 · 我说话时开口即可打断</div>
+      </div>
+    </section>
+
+    <!-- ============ 2. 常用语句背诵 ============ -->
+    <section class="page" id="page-recite">
+      <div class="recite-head">
+        <div class="seg" id="reciteCats"></div>
+        <div class="recite-progress"><span id="reciteProgress">已掌握 0 / 0</span></div>
+      </div>
+      <div class="recite-card-wrap">
+        <div class="flashcard" id="flashcard">
+          <div class="flashcard-inner">
+            <div class="fc-front">
+              <span class="fc-tag" id="fcTag">日常口语</span>
+              <p class="fc-en" id="fcEn">It's nice to meet you.</p>
+              <div class="fc-actions">
+                <button class="round-btn" id="fcSpeak" aria-label="朗读">
+                  <svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+                </button>
+                <button class="round-btn" id="fcFlip" aria-label="翻转">
+                  <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 4v4h-4M21 12a9 9 0 0 1-15 6.7L3 16M3 20v-4h4"/></svg>
+                </button>
+              </div>
+              <span class="fc-tap">点击卡片查看释义</span>
+            </div>
+            <div class="fc-back" hidden>
+              <p class="fc-zh" id="fcZh">很高兴认识你。</p>
+              <p class="fc-note" id="fcNote">初次见面的标准说法，语气自然友好。</p>
+              <div class="fc-mastery">
+                <button class="mastery-btn no" id="fcAgain">再练练</button>
+                <button class="mastery-btn yes" id="fcKnown">已掌握</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="recite-nav">
+        <button class="nav-arrow" id="fcPrev">‹ 上一句</button>
+        <span class="fc-counter" id="fcCounter">1 / 10</span>
+        <button class="nav-arrow" id="fcNext">下一句 ›</button>
+      </div>
+      <button class="ghost-btn" id="fcFollowRead">🎤 跟读这一句，看看读得怎么样</button>
+    </section>
+
+    <!-- ============ 3. 情景对话 ============ -->
+    <section class="page" id="page-scene">
+      <div class="scene-list" id="sceneList"></div>
+    </section>
+
+    <!-- ============ 4. 实时翻译（对话式同传） ============ -->
+    <section class="page" id="page-translate">
+      <div class="trans-head">
+        <div class="trans-mode"><span class="live-dot"></span> 同声传译 · 自动识别中英</div>
+        <button class="auto-speak" id="autoSpeakBtn" title="自动朗读译文">🔇 朗读关</button>
+      </div>
+      <div class="trans-langs">
+        <span>中文</span><b>⇄</b><span>English</span>
+        <em>无需切换，说了就翻</em>
+      </div>
+      <div class="live-trans-bar" id="liveTransBar" hidden>
+        <div class="live-bar-row"><span class="live-tag mic">🎙 正在听</span><span class="live-text" id="liveText"></span></div>
+        <div class="live-bar-row"><span class="live-tag">↳ 实时译文</span><span class="live-text result" id="liveResult"></span></div>
+      </div>
+      <div class="trans-feed" id="transFeed">
+        <div class="trans-placeholder" id="transPlaceholder">
+          <div class="ph-icon">🌐</div>
+          <p>点麦克风开始同传</p>
+          <span>说中文自动翻英文，说英文自动翻中文<br>一次开启，连续翻译，不用反复按键</span>
+        </div>
+      </div>
+      <div class="trans-compose">
+        <button class="trans-big-mic" id="transMicBtn">
+          <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
+          <span id="transMicLabel">开始同传</span>
+        </button>
+        <div class="trans-compose-row">
+          <input class="text-input" id="transInput" placeholder="也可以打字，自动识别语言…" autocomplete="off">
+          <button class="send-btn" id="transSendBtn" aria-label="发送">
+            <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 底部导航 -->
+  <nav class="tabbar">
+    <button class="tab active" data-page="chat">
+      <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-5A8 8 0 1 1 21 12z"/></svg>
+      <span>陪练</span>
+    </button>
+    <button class="tab" data-page="recite">
+      <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5zM8 7h6M8 11h6"/></svg>
+      <span>背诵</span>
+    </button>
+    <button class="tab" data-page="scene">
+      <svg viewBox="0 0 24 24"><path d="M3 7h18v12H3zM8 7V5h8v2M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
+      <span>场景</span>
+    </button>
+    <button class="tab" data-page="translate">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14M8 8l-3 3 3 3M16 8l3 3-3 3"/></svg>
+      <span>翻译</span>
+    </button>
+  </nav>
+
+  <!-- 设置抽屉 -->
+  <div class="drawer-mask" id="drawerMask" hidden></div>
+  <div class="drawer" id="settingsDrawer" hidden>
+    <div class="drawer-head">
+      <h3>设置</h3>
+      <button class="icon-btn" id="drawerClose">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="setting-group audio-test-group">
+        <label class="setting-label">🎤 语音自检 <small>· 在你的手机上测能否用语音</small></label>
+        <div class="audio-test-status" id="audioTestStatus">先测一下麦克风和语音识别在你这台手机上能不能用。</div>
+        <div class="audio-test-btns">
+          <button id="testMicBtn" class="ghost-btn">① 测麦克风</button>
+          <button id="testAsrBtn" class="ghost-btn">② 测语音识别</button>
+          <button id="testTtsBtn" class="ghost-btn">③ 测朗读</button>
+        </div>
+        <div class="audio-test-result" id="audioTestResult" hidden></div>
+        <p class="setting-note">语音识别在国内安卓上依赖浏览器能力：Chrome 支持最好；若识别报 network 错误，说明缺 Google 服务，需换国内语音方案。</p>
+      </div>
+      <div class="setting-group">
+        <label class="setting-label">语音引擎</label>
+        <div class="engine-options" id="engineOptions">
+          <button class="engine-opt active" data-engine="demo">
+            <b>演示模式</b><span>浏览器原生语音，零配置即开即用</span>
+          </button>
+          <button class="engine-opt" data-engine="realtime">
+            <b>端到端实时</b><span>豆包级体验，需配置 Gemini / OpenAI Key</span>
+          </button>
+          <button class="engine-opt" data-engine="ollama">
+            <b>本地 Ollama</b><span>级联方案，连接你本地的模型</span>
+          </button>
+        </div>
+      </div>
+      <div class="setting-group">
+        <label class="setting-label">云端翻译服务 <small>· 优先使用，翻任意长句</small></label>
+        <select id="providerSel" class="setting-input">
+          <option value="deepseek">DeepSeek（国内推荐）</option>
+          <option value="gemini">Gemini</option>
+          <option value="openai">OpenAI</option>
+        </select>
+        <input id="apiKeyInput" class="setting-input" type="password" placeholder="粘贴 API Key（填了即启用云端翻译）">
+        <p class="setting-note">翻译优先用云端；没有 Key 时自动回退本地 Ollama，再回退内置词库。Key 仅存本机，浏览器直连仅供原型演示。</p>
+      </div>
+      <div class="setting-group" id="ollamaGroup">
+        <label class="setting-label">本地 Ollama（备选）<small>· 无网时兜底</small></label>
+        <input id="ollamaUrl" class="setting-input" value="http://localhost:11434" placeholder="http://localhost:11434">
+        <input id="ollamaModel" class="setting-input" value="gemma3-4b-local" placeholder="模型名">
+        <button id="testOllamaBtn" class="ghost-btn" style="margin:2px 0 0">测试本地模型连接</button>
+      </div>
+      <div class="setting-group">
+        <label class="setting-label">语速 <span id="rateVal">1.0</span></label>
+        <input type="range" id="rateRange" min="0.6" max="1.4" step="0.1" value="1.0" class="setting-range">
+      </div>
+    </div>
+  </div>
+
+  <!-- 场景对话全屏层 -->
+  <div class="scene-room" id="sceneRoom" hidden>
+    <div class="scene-room-head">
+      <button class="back-btn" id="sceneBack">‹</button>
+      <div>
+        <div class="sr-title" id="srTitle">场景</div>
+        <div class="sr-role" id="srRole"></div>
+      </div>
+      <button class="icon-btn" id="sceneRestart" aria-label="重新开始">↻</button>
+    </div>
+    <div class="scene-scroll" id="sceneScroll"></div>
+    <div class="scene-compose">
+      <button class="mic-btn small" id="sceneMicBtn" aria-label="说话">
+        <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
+      </button>
+      <input class="text-input" id="sceneTextInput" placeholder="用英语回应…" autocomplete="off">
+      <button class="send-btn" id="sceneSendBtn" aria-label="发送">
+        <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
