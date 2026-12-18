@@ -327,8 +327,13 @@ async function llmReply(text, systemPrompt){
   if(state.provider === 'deepseek'){
     const res = await fetch('https://api.deepseek.com/v1/chat/completions',{
       method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${state.apiKey}`},
-      body:JSON.stringify({model:'deepseek-chat',messages:[{role:'system',content:systemPrompt},{role:'user',content:text}]})});
+      body:JSON.stringify({model:'deepseek-flash', thinking:{type:'disabled'},
+        messages:[{role:'system',content:systemPrompt},{role:'user',content:text}]})});
     const data = await res.json();
+    if(!res.ok || data.error){
+      const msg = data?.error?.message || ('HTTP '+res.status);
+      throw new Error(msg);
+    }
     return data.choices?.[0]?.message?.content || '（模型未返回内容，请检查 Key）';
   }
   if(state.provider === 'gemini'){
