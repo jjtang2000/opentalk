@@ -25,6 +25,7 @@ class OpenTalkActivity : Activity() {
     private lateinit var web: WebView
     private var bridge: NativeASR? = null
     private var modelDialog: android.app.AlertDialog? = null
+    private var progressDialog: android.app.AlertDialog? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,11 +85,29 @@ class OpenTalkActivity : Activity() {
 
     @SuppressLint("SetTextI18n")
     private fun promptModelDownload() {
-        if (modelDialog?.isShowing == true) return
+        if (modelDialog?.isShowing == true || progressDialog?.isShowing == true) return
         if (ModelStore.asrReady(this)) return
         val tv = android.widget.TextView(this).apply {
             text = "首次使用需要下载离线语音模型（约 240MB），用于中英文实时识别。\n下载后可完全离线、免费使用，不依赖 Google 服务。"
             setPadding(48, 36, 48, 12)
+            textSize = 15f
+        }
+        modelDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("下载离线识别模型")
+            .setView(tv)
+            .setCancelable(false)
+            .setPositiveButton("开始下载") { _, _ -> startModelDownload() }
+            .setNegativeButton("稍后（只能打字）", null)
+            .show()
+    }
+
+    /** Persistent, non-dismissible progress dialog with live percentage + retry. */
+    @SuppressLint("SetTextI18n")
+    private fun startModelDownload() {
+        if (progressDialog?.isShowing == true) return
+        val tv = android.widget.TextView(this).apply {
+            text = "正在准备下载…\n请保持网络畅通，约 240MB。"
+            setPadding(48, 24, 48, 12)
             textSize = 15f
         }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -99,30 +118,50 @@ class OpenTalkActivity : Activity() {
             orientation = android.widget.LinearLayout.VERTICAL
             addView(tv); addView(bar)
         }
-        modelDialog = android.app.AlertDialog.Builder(this)
-            .setTitle("下载离线识别模型")
+        // setCancelable(false) + no buttons: tapping outside / Back will NOT close it,
+        // so the user always sees download progress (the original bug: dialog auto-
+        // dismissed on button tap, making a healthy download look like "no response").
+        progressDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("正在下载离线模型")
             .setView(box)
             .setCancelable(false)
-            .setPositiveButton("开始下载") { _, _ ->
-                Toast.makeText(this, "开始下载，请保持网络畅通", Toast.LENGTH_SHORT).show()
-                downloadModels(bar)
-            }
-            .setNegativeButton("稍后（只能打字）", null)
             .show()
+        downloadModels(bar, tv)
     }
 
-    private fun downloadModels(bar: ProgressBar) {
+    private fun downloadModels(bar: ProgressBar, status: android.widget.TextView) {
+        // Keep CPU awake during the long download; ColorOS aggressively freezes
+        // background threads once the screen is off, which stalls the transfer.
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val lock = pm.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+            "OpenTalk::modelDownload"
+        ).apply { acquire(30 * 60 * 1000L) } // safety cap: 30 min
         Thread {
             val r = ModelStore.downloadAll(this@OpenTalkActivity) { done, total ->
                 val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                runOnUiThread { bar.progress = pct.coerceIn(0, 100) }
+                val mb = done / (1024 * 1024)
+                val totalMb = total / (1024 * 1024)
+                runOnUiThread {
+                    bar.progress = pct.coerceIn(0, 100)
+                    status.text = "已下载 ${mb}MB / ${totalMb}MB（${pct}%）\n首次下载约需几分钟，请勿退出应用。"
+                }
             }
             runOnUiThread {
+                if (lock.isHeld) lock.release()
+                progressDialog?.dismiss()
+                progressDialog = null
                 if (r.isSuccess) {
-                    modelDialog?.dismiss()
                     Toast.makeText(this, "模型就绪，现在可以语音对话了", Toast.LENGTH_LONG).show()
                 } else {
-                    Toast.makeText(this, "下载失败，请检查网络后重试", Toast.LENGTH_LONG).show()
+                    val err = r.exceptionOrNull()?.message ?: "未知错误"
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("下载失败")
+                        .setMessage("原因：$err\n\n建议：①换用 WiFi 或稳定网络 ②大文件请耐心等待 ③重试会断点续传，不会重新下载。")
+                        .setCancelable(false)
+                        .setPositiveButton("重试") { _, _ -> startModelDownload() }
+                        .setNegativeButton("稍后", null)
+                        .show()
                 }
             }
         }.apply { isDaemon = true; start() }

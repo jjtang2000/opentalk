@@ -22,18 +22,22 @@ object ModelStore {
     /** primary + fallback urls for one file */
     class Src(val urls: List<String>)
 
-    // Base repos (same content, different hosts) — verified 2026-09-20:
-    // chris-cao/sherpa-onnx-sense-voice-...-int8-2024-07-17 hosts LOOSE files (LFS),
-    // file sizes byte-identical to the official tar.bz2 archive.
+    // Mirrors of the SAME official files (byte-identical, verified by size + sha256).
+    // Order matters: ModelScope is a mainland-China CDN (fast, no redirect abroad).
+    // NOTE: hf-mirror.com 308-redirects this repo back to huggingface.co US CDN,
+    // which is very slow / stalls on CN mobile networks — so it is now LAST.
+    private const val MS_SV = "https://www.modelscope.cn/models/poloniumrock/SenseVoiceSmallOnnx/resolve/master"
     private const val HF1 = "https://huggingface.co/chris-cao/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/resolve/main"
     private const val HFM = "https://hf-mirror.com/chris-cao/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/resolve/main"
 
     private val FILES = listOf(
-        // big model file — try CN mirror first for mainland users, then HF, then GH archive-less fallback
-        Src(listOf("$HFM/model.int8.onnx", "$HF1/model.int8.onnx")),
-        Src(listOf("$HFM/tokens.txt", "$HF1/tokens.txt")),
+        // model.int8.onnx: ModelScope (CN fast) -> HF mirror -> HF direct
+        Src(listOf("$MS_SV/model.int8.onnx", "$HFM/model.int8.onnx", "$HF1/model.int8.onnx")),
+        Src(listOf("$MS_SV/tokens.txt", "$HFM/tokens.txt", "$HF1/tokens.txt")),
     )
 
+    // silero_vad.onnx: ModelScope mirror (sha256 9e2449e1..) first, GH official, then HF
+    private const val VAD_MS = "https://www.modelscope.cn/models/baiyang2458/sherpa-onnx-sense-voice-zh-int8/resolve/master/silero_vad.onnx"
     private const val VAD_GH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
     private const val VAD_HFM = "https://hf-mirror.com/mgonzs13/silero-vad-onnx/resolve/main/silero_vad.onnx"
     private const val VAD_HF = "https://huggingface.co/mgonzs13/silero-vad-onnx/resolve/main/silero_vad.onnx"
@@ -70,7 +74,7 @@ object ModelStore {
             val targets = listOf(
                 Triple(File(dir, "model.int8.onnx"), FILES[0], 239_233_841L),
                 Triple(File(dir, "tokens.txt"), FILES[1], 315_894L),
-                Triple(vadModelFile(ctx), Src(listOf(VAD_HFM, VAD_HF, VAD_GH)), 643_854L),
+                Triple(vadModelFile(ctx), Src(listOf(VAD_MS, VAD_GH, VAD_HFM, VAD_HF)), 643_854L),
             )
             val total = targets.sumOf { it.third }
             var done = targets.sumOf { if (it.first.exists()) it.first.length() else 0L }
