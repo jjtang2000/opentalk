@@ -61,6 +61,7 @@ class NativeTTS(
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { js("window.onTtsStart && window.onTtsStart('$utteranceId')") }
                     override fun onDone(utteranceId: String?) { js("window.onTtsDone && window.onTtsDone('$utteranceId')") }
+                    override fun onError(utteranceId: String?) { js("window.onTtsError && window.onTtsError('$utteranceId','speak failed')") }
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         js("window.onTtsError && window.onTtsError('$utteranceId','error $errorCode')")
                     }
@@ -117,7 +118,7 @@ class NativeTTS(
             t.language = localeOf(lang)
             val id = "utt_${seq++}"
             val params = android.os.Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_RATE, rate.coerceIn(0.1, 3.0).toFloat())
+                putFloat("rate", rate.coerceIn(0.1, 3.0).toFloat())
             }
             t.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
             true
