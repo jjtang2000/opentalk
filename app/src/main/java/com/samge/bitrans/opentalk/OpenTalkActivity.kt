@@ -24,6 +24,7 @@ import android.Manifest
 class OpenTalkActivity : Activity() {
     private lateinit var web: WebView
     private var bridge: NativeASR? = null
+    private var ttsBridge: NativeTTS? = null
     private var modelDialog: android.app.AlertDialog? = null
     private var progressDialog: android.app.AlertDialog? = null
 
@@ -56,6 +57,8 @@ class OpenTalkActivity : Activity() {
 
         bridge = NativeASR(web) { promptModelDownload() }
         web.addJavascriptInterface(bridge!!, "NativeASR")
+        ttsBridge = NativeTTS(web)
+        web.addJavascriptInterface(ttsBridge!!, "NativeTTS")
 
         requestMicThenLoad()
     }
@@ -169,6 +172,7 @@ class OpenTalkActivity : Activity() {
 
     override fun onDestroy() {
         bridge?.destroy()
+        ttsBridge?.destroy()
         web.destroy()
         super.onDestroy()
     }

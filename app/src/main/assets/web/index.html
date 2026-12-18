@@ -44,11 +44,12 @@
           <button class="chip" data-topic="food">美食</button>
         </div>
       </div>
+      <button class="setup-banner" id="setupBanner" hidden></button>
       <div class="chat-scroll" id="chatScroll">
         <div class="chat-intro">
           <div class="bot-avatar">O</div>
           <div class="intro-bubble">
-            Hi! I'm your English pal. 不用打字，直接开口说，我会边听边回应——我说话时你随时可以打断我 😊
+            Hi! I'm your English pal. 不用打字，直接开口说，我会听懂并回应——我说话时你随时可以打断我。先在上方设置里开启云端 AI 陪练，我才能真正接住你的话 😊
           </div>
         </div>
         <div id="chatMessages"></div>
@@ -181,38 +182,38 @@
     <div class="drawer-body">
       <div class="setting-group audio-test-group">
         <label class="setting-label">🎤 语音自检 <small>· 在你的手机上测能否用语音</small></label>
-        <div class="audio-test-status" id="audioTestStatus">先测一下麦克风和语音识别在你这台手机上能不能用。</div>
+        <div class="audio-test-status" id="audioTestStatus">先测一下麦克风、识别、朗读在你这台手机上能不能用。</div>
         <div class="audio-test-btns">
           <button id="testMicBtn" class="ghost-btn">① 测麦克风</button>
           <button id="testAsrBtn" class="ghost-btn">② 测语音识别</button>
           <button id="testTtsBtn" class="ghost-btn">③ 测朗读</button>
         </div>
         <div class="audio-test-result" id="audioTestResult" hidden></div>
-        <p class="setting-note">语音识别在国内安卓上依赖浏览器能力：Chrome 支持最好；若识别报 network 错误，说明缺 Google 服务，需换国内语音方案。</p>
+        <p class="setting-note">本应用内置离线识别（无需 Google 服务）。首次使用请先下载离线模型；朗读走手机系统语音引擎，若无声请在系统设置中安装文字转语音引擎。</p>
       </div>
       <div class="setting-group">
-        <label class="setting-label">语音引擎</label>
+        <label class="setting-label">对话大脑 <small>· 决定它能不能真正接住你的话</small></label>
         <div class="engine-options" id="engineOptions">
           <button class="engine-opt active" data-engine="demo">
-            <b>演示模式</b><span>浏览器原生语音，零配置即开即用</span>
+            <b>演示模式</b><span>关键词匹配固定回复，不是真 AI，仅体验界面</span>
           </button>
           <button class="engine-opt" data-engine="realtime">
-            <b>端到端实时</b><span>豆包级体验，需配置 Gemini / OpenAI Key</span>
+            <b>云端 AI 陪练（推荐）</b><span>真正听懂你、像豆包一样聊，需填下方 DeepSeek Key</span>
           </button>
           <button class="engine-opt" data-engine="ollama">
-            <b>本地 Ollama</b><span>级联方案，连接你本地的模型</span>
+            <b>本地 Ollama</b><span>用你电脑上的模型，免费但需联网到电脑</span>
           </button>
         </div>
       </div>
       <div class="setting-group">
-        <label class="setting-label">云端翻译服务 <small>· 优先使用，翻任意长句</small></label>
+        <label class="setting-label">API Key <small>· 对话大脑 + 翻译共用</small></label>
         <select id="providerSel" class="setting-input">
-          <option value="deepseek">DeepSeek（国内推荐）</option>
+          <option value="deepseek">DeepSeek（国内推荐，最省钱）</option>
           <option value="gemini">Gemini</option>
           <option value="openai">OpenAI</option>
         </select>
-        <input id="apiKeyInput" class="setting-input" type="password" placeholder="粘贴 API Key（填了即启用云端翻译）">
-        <p class="setting-note">翻译优先用云端；没有 Key 时自动回退本地 Ollama，再回退内置词库。Key 仅存本机，浏览器直连仅供原型演示。</p>
+        <input id="apiKeyInput" class="setting-input" type="password" placeholder="粘贴 API Key，对话和翻译都会用它">
+        <p class="setting-note">想像豆包一样聊天：① 这里选 DeepSeek 并粘贴 Key（deepseek.com 注册，充 10 元能用几个月）② 上方选「云端 AI 陪练」。Key 仅存本机。没填 Key 时对话会退回演示模式。</p>
       </div>
       <div class="setting-group" id="ollamaGroup">
         <label class="setting-label">本地 Ollama（备选）<small>· 无网时兜底</small></label>

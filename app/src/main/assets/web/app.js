@@ -179,6 +179,59 @@ const Speech = {
   window.__nativeAsrReady = ()=>{ try{ return A.ready(); }catch(e){ return false; } };
 })();
 
+/* ============================================================
+   原生语音朗读桥接（Android 系统 TextToSpeech）
+   Android WebView 普遍不提供 window.speechSynthesis，导致"当前浏览器
+   不支持语音朗读"。注入 window.NativeTTS 后改用系统 TTS 引擎朗读。
+   网页版无此桥则自动回退浏览器方案。
+   ============================================================ */
+(function(){
+  if(!window.NativeTTS) return;
+  const T = window.NativeTTS;
+  let ttsWarned = false;
+
+  // 系统 TTS 引擎初始化是异步的；页面刚加载时可能还没 ready，
+  // 这里在真正朗读时再检查，并在短暂未就绪时重试一次。
+  function withTts(fn){
+    try{
+      if(T.ready()) { fn(); return; }
+    }catch(e){}
+    // 引擎还在初始化，稍等再试一次
+    setTimeout(()=>{
+      try{ if(T.ready()) fn(); }
+      catch(e){ toast('语音朗读不可用'); }
+    }, 600);
+  }
+
+  Speech.speak = function(text, lang='en-US'){
+    if(!text){ return; }
+    this.cancel();
+    try{
+      // 先确认语音包是否可用；缺英文包时给出可操作的提示
+      const status = T.voiceStatus ? T.voiceStatus(lang) : 'ok';
+      if(status === 'no-data'){
+        if(!ttsWarned){
+          toast('系统缺少语音包：请在手机设置中安装"语音朗读/文字转语音"引擎');
+          ttsWarned = true;
+        }
+        return;
+      }
+    }catch(e){}
+    withTts(()=>{
+      try{
+        const ok = T.speak(text, lang, state.rate || 1);
+        if(ok === false) toast('语音朗读失败，请重试');
+      }catch(e){ toast('语音朗读失败'); }
+    });
+  };
+
+  Speech.cancel = function(){ try{ T.cancel(); }catch(e){} };
+  Speech.isSpeaking = function(){ try{ return !!T.isSpeaking(); }catch(e){ return false; } };
+
+  // barge-in：识别开始时停掉朗读（原生桥 listen 里已调用 this.cancel()）
+  window.onTtsError = (id, msg)=>{ toast('朗读：' + (msg || '失败')); };
+})();
+
 /* ---------- 回复生成（演示模式） ---------- */
 function polishEnglish(t){
   return t.replace(/\bi\b/g,'I').replace(/([.!?])\s*([a-z])/g, (m,a,b)=>a+' '+b.toUpperCase());
@@ -293,7 +346,21 @@ async function llmReply(text, systemPrompt){
 }
 
 function engineLabel(){
-  return {demo:'演示模式', realtime:'端到端实时', ollama:'本地 Ollama'}[state.engine] || '演示模式';
+  return {demo:'演示模式', realtime:'云端 AI 陪练', ollama:'本地 Ollama'}[state.engine] || '演示模式';
+}
+// 聊天页顶部引导：明确告诉用户如何开启真正的 AI 对话
+function refreshSetupBanner(){
+  const b = $('#setupBanner'); if(!b) return;
+  const realReady = state.engine==='ollama' || (state.engine!=='demo' && !!state.apiKey);
+  if(realReady){ b.hidden = true; return; }
+  b.hidden = false;
+  if(state.engine==='demo' && !state.apiKey){
+    b.innerHTML = '当前是演示模式，回复是固定句子。想要像豆包一样真正聊天：点这里填 DeepSeek Key，并选「云端 AI 陪练」→';
+  } else if(state.engine!=='demo' && !state.apiKey){
+    b.innerHTML = '已选云端引擎但没填 Key，对话仍是演示回复。点这里粘贴 DeepSeek Key →';
+  } else {
+    b.innerHTML = '当前是演示模式。点这里切换到云端 AI 陪练，才能真正对话 →';
+  }
 }
 function refreshEngineChip(){
   const chip = $('#engineChip');
@@ -330,22 +397,26 @@ async function submitChat(text){
   addMsg('me', text, '', /[\u4e00-\u9fa5]/.test(text)?'试着用英语说出来，我会帮你纠正～':'');
   $('#chatTextInput').value='';
   let reply;
-  if(state.engine==='demo'){
+  const needKey = state.engine!=='ollama' && state.engine!=='demo' && !state.apiKey;
+  if(state.engine==='demo' || needKey){
+    if(needKey){
+      // 用户选了云端引擎却没填 Key：说清楚原因，别让"答非所问"变成谜团
+      toast('未配置 API Key：这是演示回复。点右上角设置 → 粘贴 DeepSeek Key 并选「云端 AI 陪练」即可真正对话');
+    }
     reply = demoReply(text);
     setTimeout(()=>addMsg('bot', reply.en, reply.zh, reply.tip), 350);
     setTimeout(()=>Speech.speak(reply.en,'en-US'), 500);
   } else {
-    const sys = 'You are a friendly English speaking practice partner for Chinese learners. Reply in simple, natural English (2-3 sentences), then provide a Chinese translation on a new line prefixed with "中文：". Encourage the learner to keep talking.';
+    const parts0 = raw=>raw.split(/中文[:：]/);
+    const sys = 'You are a friendly English speaking practice partner for Chinese learners. Reply in simple, natural English (2-3 sentences). Then on a NEW LINE write the Chinese translation starting exactly with "中文：". Then ask one short follow-up question to keep the learner talking. Do NOT mention being an AI.';
     try{
       const raw = await llmReply(text, sys);
-      const parts = raw.split(/中文[:：]/);
+      const parts = parts0(raw);
       reply = {en:parts[0].trim(), zh:parts[1]?parts[1].trim():'', tip:''};
       addMsg('bot', reply.en, reply.zh, reply.tip);
       Speech.speak(reply.en,'en-US');
     }catch(err){
-      toast('连接失败：'+(err.message||'请检查配置')+'。已切换到演示回复。');
-      reply = demoReply(text);
-      addMsg('bot', reply.en, reply.zh, reply.tip);
+      addMsg('bot','(网络或 Key 有问题，暂时无法回复)', '请检查网络连接，以及设置里的 DeepSeek Key 是否正确、账户是否有余额。','');
     }
   }
 }
@@ -855,15 +926,16 @@ function setupSettings(){
     b.onclick=()=>{
       state.engine=b.dataset.engine;
       localStorage.setItem('ot_engine',state.engine);
-      syncSettingsUI(); refreshEngineChip();
-      const tips={demo:'已切换到演示模式：零配置，浏览器原生语音',
-        realtime:'已选择端到端实时：请在下方填入 API Key（浏览器直连仅用于原型）',
+      syncSettingsUI(); refreshEngineChip(); refreshSetupBanner();
+      const tips={demo:'已切换到演示模式：仅为固定回复，不是真 AI',
+        realtime: state.apiKey ? '已切换到云端 AI 陪练，现在可以真正对话了' : '请在下方粘贴 DeepSeek Key，否则对话仍是演示回复',
         ollama:'已选择本地 Ollama：请确认服务地址与模型名'};
       toast(tips[state.engine]);
     };
   });
+  const banner=$('#setupBanner'); if(banner) banner.onclick=()=>openDrawer();
   $('#providerSel').onchange=e=>{ state.provider=e.target.value; localStorage.setItem('ot_provider',state.provider); };
-  $('#apiKeyInput').onchange=e=>{ state.apiKey=e.target.value.trim(); localStorage.setItem('ot_key',state.apiKey); toast('API Key 已保存到本机'); };
+  $('#apiKeyInput').onchange=e=>{ state.apiKey=e.target.value.trim(); localStorage.setItem('ot_key',state.apiKey); refreshSetupBanner(); toast(state.apiKey?'API Key 已保存。记得上方选「云端 AI 陪练」才能用于对话':'API Key 已清除'); };
   $('#ollamaUrl').onchange=e=>{ state.ollamaUrl=e.target.value.trim(); localStorage.setItem('ot_ollama_url',state.ollamaUrl); };
   $('#ollamaModel').onchange=e=>{ state.ollamaModel=e.target.value.trim(); localStorage.setItem('ot_ollama_model',state.ollamaModel); ollamaChecked=false; };
   $('#testOllamaBtn').onclick=async()=>{
@@ -876,7 +948,7 @@ function setupSettings(){
 
 /* ---------- 启动 ---------- */
 function init(){
-  refreshEngineChip();
+  refreshEngineChip(); refreshSetupBanner();
   setupNav(); setupChat(); setupRecite(); setupSceneList(); setupSceneRoom(); setupTranslate(); setupSettings();
   // 预加载语音列表（部分浏览器需要用户交互后才加载）
   if(Speech.synth) Speech.synth.onvoiceschanged = ()=>{};

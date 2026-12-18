@@ -51,6 +51,8 @@ svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-l
 .topic-chips{display:flex;gap:8px;margin-top:8px;overflow-x:auto;padding-bottom:2px}
 .chip{flex:none;font-size:12px;padding:7px 14px;border-radius:20px;background:var(--bg);color:var(--ink);font-weight:600}
 .chip.active{background:var(--primary);color:#fff}
+.setup-banner{display:block;width:calc(100% - 32px);margin:4px 16px 0;padding:10px 12px;border:1px solid var(--primary);border-radius:12px;background:var(--paper);color:var(--primary);font-size:12px;font-weight:600;text-align:left;line-height:1.5}
+.setup-banner::before{content:'⚙ ';font-weight:800}
 .chat-scroll{flex:1;overflow-y:auto;padding:14px 16px 6px;background:linear-gradient(180deg,#f7f8fd,var(--bg))}
 .chat-intro{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px}
 .bot-avatar{flex:none;width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,var(--primary),var(--violet));color:#fff;display:grid;place-items:center;font-weight:800}
