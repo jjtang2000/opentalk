@@ -186,56 +186,91 @@ const Speech = {
    网页版无此桥则自动回退浏览器方案。
    ============================================================ */
 (function(){
-  if(!window.NativeTTS) return;
-  const T = window.NativeTTS;
+  const T = window.NativeTTS; // 可能为 null（网页版）
   let ttsWarned = false;
+  let netAudio = null;       // 当前网络朗读的 <audio>
+  let speakToken = 0;        // 打断用：只有最新一次朗读生效
 
-  // 系统 TTS 引擎初始化是异步的；页面刚加载时可能还没 ready，
-  // 这里在真正朗读时再检查，并在短暂未就绪时重试一次。
-  function withTts(fn, tries){
+  /* ---- 网络朗读兜底：系统 TTS 没英文包时也能出声 ---- */
+  function netUrl(text, lang){
+    const q = encodeURIComponent(text);
+    const isZh = /^zh/i.test(lang);
+    // 中文：Google（百度中文接口不稳）；英文：百度（国内稳），失败再退 Google
+    if(isZh) return ['https://translate.google.com/translate_tts?ie=UTF-8&q='+q+'&tl=zh-CN&client=tw-ob'];
+    return [
+      'https://fanyi.baidu.com/gettts?lan=en&text='+q+'&spd=3&source=web',
+      'https://translate.google.com/translate_tts?ie=UTF-8&q='+q+'&tl=en&client=tw-ob'
+    ];
+  }
+  function stopNet(){
+    if(netAudio){ try{ netAudio.pause(); }catch(e){} netAudio.src=''; netAudio=null; }
+  }
+  function netSpeak(text, lang, token){
+    const urls = netSpeak.urls || netUrl(text, lang);
+    let i = 0;
+    const tryNext = ()=>{
+      if(token !== speakToken) return;             // 已被新的朗读/打断取代
+      if(i >= urls.length){ if(!ttsWarned){ toast('朗读失败：网络不可用，请检查网络'); ttsWarned=true; } return; }
+      const url = urls[i++];
+      try{
+        stopNet();
+        const a = new Audio();
+        netAudio = a;
+        a.src = url;
+        a.playbackRate = Math.min(2, Math.max(0.5, state.rate || 1));
+        a.onerror = ()=>{ if(token===speakToken) tryNext(); };
+        const p = a.play();
+        if(p && p.catch) p.catch(()=>{ if(token===speakToken) tryNext(); });
+      }catch(e){ if(token===speakToken) tryNext(); }
+    };
+    tryNext();
+  }
+
+  if(!T){
+    // 网页版：用浏览器 speechSynthesis（保持原有行为）
+    Speech.cancel = function(){
+      speakToken++; stopNet();
+      try{ window.speechSynthesis && window.speechSynthesis.cancel(); }catch(e){}
+    };
+    return;
+  }
+
+  function withTts(fn, onFail, tries){
     tries = tries || 0;
-    try{
-      if(T.ready()) { fn(); return; }
-    }catch(e){}
-    // 引擎还在初始化，多给几次机会（最多约 2 秒），别静默失败
-    if(tries < 4){
-      setTimeout(()=>withTts(fn, tries+1), 500);
-    }else{
-      let d='';
-      try{ d = T.diagnose ? T.diagnose() : ''; }catch(e){}
-      toast('语音引擎未就绪'+(d?('：'+d):''));
-    }
+    try{ if(T.ready()) { fn(); return; } }catch(e){}
+    if(tries < 4){ setTimeout(()=>withTts(fn, onFail, tries+1), 500); }
+    else { onFail && onFail(); }
   }
 
   Speech.speak = function(text, lang='en-US'){
     if(!text){ return; }
     this.cancel();
-    try{
-      // 先确认语音包是否可用；缺英文包时给出可操作的提示
-      const status = T.voiceStatus ? T.voiceStatus(lang) : 'ok';
-      if(status === 'no-data' || status === 'missing'){
-        if(!ttsWarned){
-          let d='';
-          try{ d = T.diagnose ? T.diagnose() : ''; }catch(e){}
-          toast('系统英文语音包不可用：'+(d||'请在手机设置中安装文字转语音引擎的英文语音包'));
-          ttsWarned = true;
-        }
-        return;
-      }
-    }catch(e){}
+    const myToken = ++speakToken;
+    const token = myToken;
+    let status = 'ok';
+    try{ status = T.voiceStatus ? T.voiceStatus(lang) : 'ok'; }catch(e){}
+    // 系统引擎缺语音包/未就绪 → 直接用网络兜底
+    if(status === 'no-data' || status === 'missing'){
+      netSpeak(text, lang, token); return;
+    }
     withTts(()=>{
-      try{
-        const ok = T.speak(text, lang, state.rate || 1);
-        if(ok === false) toast('语音朗读失败，请重试');
-      }catch(e){ toast('语音朗读失败：'+(e.message||e)); }
-    });
+      if(token !== speakToken) return;
+      let ok = false;
+      try{ ok = T.speak(text, lang, state.rate || 1); }catch(e){}
+      if(ok === false) netSpeak(text, lang, token);  // 系统朗读调用失败 → 网络兜底
+    }, ()=>{ if(token===speakToken) netSpeak(text, lang, token); });
   };
 
-  Speech.cancel = function(){ try{ T.cancel(); }catch(e){} };
-  Speech.isSpeaking = function(){ try{ return !!T.isSpeaking(); }catch(e){ return false; } };
+  Speech.cancel = function(){
+    speakToken++; stopNet();
+    try{ T.cancel(); }catch(e){}
+  };
+  Speech.isSpeaking = function(){
+    try{ if(T.isSpeaking && T.isSpeaking()) return true; }catch(e){}
+    return !!(netAudio && !netAudio.paused && !netAudio.ended);
+  };
 
-  // barge-in：识别开始时停掉朗读（原生桥 listen 里已调用 this.cancel()）
-  window.onTtsError = (id, msg)=>{ toast('朗读：' + (msg || '失败')); };
+  window.onTtsError = (id, msg)=>{ /* 兜底已在 speak 分支处理 */ };
 })();
 
 /* ---------- 回复生成（演示模式） ---------- */

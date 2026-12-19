@@ -118,8 +118,8 @@ class NativeTTS(
         return try {
             val vs = t.voices
             val n = vs?.size ?: 0
-            val en = vs?.firstOrNull { it.language?.lowercase()?.startsWith("en") == true }
-            val zh = vs?.firstOrNull { it.language?.lowercase()?.startsWith("zh") == true }
+            val en = vs?.firstOrNull { it.locale.language.lowercase().startsWith("en") }
+            val zh = vs?.firstOrNull { it.locale.language.lowercase().startsWith("zh") }
             "引擎就绪，语音包 $n 个，英文=${en?.name ?: "无"}，中文=${zh?.name ?: "无"}"
         } catch (e: Exception) {
             "诊断异常：${e.message}"
@@ -143,7 +143,7 @@ class NativeTTS(
             }
             var picked = false
             try {
-                val v = t.voices?.firstOrNull { it.language?.lowercase()?.startsWith(prefix) == true }
+                val v = t.voices?.firstOrNull { it.locale.language.lowercase().startsWith(prefix) }
                 if (v != null) { t.setVoice(v); picked = true }
             } catch (_: Exception) {}
             if (!picked) t.language = target
