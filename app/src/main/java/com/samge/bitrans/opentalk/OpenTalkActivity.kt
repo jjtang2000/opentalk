@@ -42,6 +42,8 @@ class OpenTalkActivity : Activity() {
             loadsImagesAutomatically = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_NO_CACHE
+            // 页面从 file:// 加载，网络朗读用 https 音频；允许混合内容否则兜底会被拦截
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
