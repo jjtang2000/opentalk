@@ -40,18 +40,25 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/opentalk-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/OpenTalk-arm64.apk
           ls -lh out/
 
       - name: Upload APK as artifact
         uses: actions/upload-artifact@v4
         with:
           name: opentalk-apk
-          path: out/opentalk-arm64.apk
+          path: out/OpenTalk-arm64.apk
           retention-days: 90
 
-      - name: Publish to Release (on tag)
-        if: startsWith(github.ref, 'refs/tags/')
+      # 每次构建都覆盖同一个 Release 资产，手机端固定链接永远拿到最新版
+      - name: Publish to fixed Release link
         uses: softprops/action-gh-release@v2
         with:
-          files: out/opentalk-arm64.apk
+          tag_name: v1.0
+          name: 英语陪练 OpenTalk (arm64)
+          body: |
+            四大模块：语音陪练 / 常用语句 / 情景对话 / 实时翻译。
+            离线中英文识别(SenseVoice) + 系统/网络朗读 + DeepSeek 云端对话。
+            固定下载：https://github.com/jjtang2000/opentalk/releases/latest
+          files: out/OpenTalk-arm64.apk
+          overwrite_files: true
