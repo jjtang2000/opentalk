@@ -45,13 +45,15 @@ const Speech = {
     return voices.find(v => v.lang.toLowerCase().startsWith(prefix)) || voices[0] || null;
   },
 
-  speak(text, lang='en-US'){
-    if(!this.synth){ toast('当前浏览器不支持语音朗读'); return; }
+  speak(text, lang='en-US', onDone){
+    if(!this.synth){ toast('当前浏览器不支持语音朗读'); if(onDone) onDone(); return; }
     this.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const v = this.pickVoice(lang);
     if(v) u.voice = v;
     u.lang = lang; u.rate = state.rate; u.pitch = 1;
+    u.onend = ()=>{ if(onDone) onDone(); };
+    u.onerror = ()=>{ if(onDone) onDone(); };
     this.synth.speak(u);
     this._activeUtter = u;
   },
@@ -190,6 +192,13 @@ const Speech = {
   let ttsWarned = false;
   let netAudio = null;       // 当前网络朗读的 <audio>
   let speakToken = 0;        // 打断用：只有最新一次朗读生效
+  let speakDoneCb = null;    // 朗读结束回调（读完自动恢复监听）
+
+  function fireDone(token){
+    if(token !== speakToken) return;        // 已被打断/被新朗读取代
+    const cb = speakDoneCb; speakDoneCb = null;
+    if(cb) { try{ cb(); }catch(e){} }
+  }
 
   /* ---- 网络朗读兜底：系统 TTS 没英文包时也能出声 ---- */
   function netUrl(text, lang){
@@ -219,6 +228,7 @@ const Speech = {
         a.src = url;
         a.playbackRate = Math.min(2, Math.max(0.5, state.rate || 1));
         a.onerror = ()=>{ if(token===speakToken) tryNext(); };
+        a.onended = ()=>{ fireDone(token); };
         const p = a.play();
         if(p && p.catch) p.catch(()=>{ if(token===speakToken) tryNext(); });
       }catch(e){ if(token===speakToken) tryNext(); }
@@ -242,11 +252,12 @@ const Speech = {
     else { onFail && onFail(); }
   }
 
-  Speech.speak = function(text, lang='en-US'){
-    if(!text){ return; }
+  Speech.speak = function(text, lang='en-US', onDone){
+    if(!text){ if(onDone) onDone(); return; }
     this.cancel();
     const myToken = ++speakToken;
     const token = myToken;
+    speakDoneCb = onDone || null;
     let status = 'ok';
     try{ status = T.voiceStatus ? T.voiceStatus(lang) : 'ok'; }catch(e){}
     // 系统引擎缺语音包/未就绪 → 直接用网络兜底
@@ -262,7 +273,7 @@ const Speech = {
   };
 
   Speech.cancel = function(){
-    speakToken++; stopNet();
+    speakToken++; stopNet(); speakDoneCb = null;
     try{ T.cancel(); }catch(e){}
   };
   Speech.isSpeaking = function(){
@@ -270,6 +281,8 @@ const Speech = {
     return !!(netAudio && !netAudio.paused && !netAudio.ended);
   };
 
+  // 系统 TTS 朗读完成 → 触发回调（读完自动恢复监听）
+  window.onTtsDone = ()=>{ fireDone(speakToken); };
   window.onTtsError = (id, msg)=>{ /* 兜底已在 speak 分支处理 */ };
 })();
 
@@ -438,12 +451,13 @@ function addMsg(who, text, zh, tip){
   const sc=$('#chatScroll'); sc.scrollTop = sc.scrollHeight;
 }
 
-async function submitChat(text){
-  text = text.trim(); if(!text) return;
+async function submitChat(text, onDone){
+  text = text.trim(); if(!text){ if(onDone) onDone(); return; }
   addMsg('me', text, '', /[\u4e00-\u9fa5]/.test(text)?'试着用英语说出来，我会帮你纠正～':'');
   $('#chatTextInput').value='';
   let reply;
   const needKey = state.engine!=='ollama' && state.engine!=='demo' && !state.apiKey;
+  const finish = ()=>{ if(onDone) onDone(); };
   if(state.engine==='demo' || needKey){
     if(needKey){
       // 用户选了云端引擎却没填 Key：说清楚原因，别让"答非所问"变成谜团
@@ -451,7 +465,7 @@ async function submitChat(text){
     }
     reply = demoReply(text);
     setTimeout(()=>addMsg('bot', reply.en, reply.zh, reply.tip), 350);
-    setTimeout(()=>Speech.speak(reply.en,'en-US'), 500);
+    setTimeout(()=>Speech.speak(reply.en,'en-US', finish), 500);
   } else {
     const parts0 = raw=>raw.split(/中文[:：]/);
     const sys = 'You are a friendly English speaking practice partner for Chinese learners. Reply in simple, natural English (2-3 sentences). Then on a NEW LINE write the Chinese translation starting exactly with "中文：". Then ask one short follow-up question to keep the learner talking. Do NOT mention being an AI.';
@@ -460,9 +474,10 @@ async function submitChat(text){
       const parts = parts0(raw);
       reply = {en:parts[0].trim(), zh:parts[1]?parts[1].trim():'', tip:''};
       addMsg('bot', reply.en, reply.zh, reply.tip);
-      Speech.speak(reply.en,'en-US');
+      Speech.speak(reply.en,'en-US', finish);
     }catch(err){
       addMsg('bot','(网络或 Key 有问题，暂时无法回复)', '请检查网络连接，以及设置里的 DeepSeek Key 是否正确、账户是否有余额。','');
+      finish();  // 出错也要恢复监听，别卡住
     }
   }
 }
@@ -476,26 +491,67 @@ function setupChat(){
       toast('已切换到「'+topics[state.topic]+'」话题，开口聊聊吧');
     };
   });
-  $('#chatSendBtn').onclick = ()=>submitChat($('#chatTextInput').value);
-  $('#chatTextInput').addEventListener('keydown', e=>{ if(e.key==='Enter') submitChat(e.target.value); });
+  function sendTyped(){
+    const v = $('#chatTextInput').value;
+    if(!v.trim()) return;
+    if(phase==='listening') stopAll();              // 打字发送前先停麦，避免朗读回声
+    else if(phase==='busy'){ round++; Speech.cancel(); setPhase('idle'); }
+    submitChat(v);
+  }
+  $('#chatSendBtn').onclick = sendTyped;
+  $('#chatTextInput').addEventListener('keydown', e=>{ if(e.key==='Enter') sendTyped(); });
 
-  let listening = false;
-  const mic = $('#chatMicBtn'), live = $('#liveTranscript');
+  // 半双工对话状态机：麦克风只在"听"阶段开，AI 思考/朗读时全程关闭，
+  // 从根本上斩断"AI 朗读→被麦克风采回→被当成用户说话"的回声环。
+  // phase: idle(停) | listening(听用户) | busy(思考+朗读)
+  let phase = 'idle';
+  let round = 0;                       // 轮次令牌，防止迟到的回调串到新一轮
+  const mic = $('#chatMicBtn'), live = $('#liveTranscript'), hint = $('#composeHint');
+
+  function setPhase(p){
+    phase = p;
+    mic.classList.toggle('listening', p==='listening');
+    if(p==='listening') hint.textContent = '正在听…说完停一下我就回复 · 我说话时点麦克风可打断';
+    else if(p==='busy') hint.textContent = '思考中… （点麦克风可打断）';
+    else hint.textContent = '点击麦克风开始说话 · 我说话时点麦克风可打断';
+  }
+
+  function startListening(){
+    const myRound = ++round;
+    setPhase('listening');
+    live.hidden = false;
+    live.textContent = '正在听…';
+    Speech.listen({
+      continuous:true, lang:'en-US',
+      onLive:(t)=>{ if(phase==='listening' && myRound===round) live.textContent = t || '正在听…'; },
+      onFinal:(t)=>{
+        if(myRound!==round || phase!=='listening') return;
+        if(!t || !t.trim()){ live.textContent='正在听…'; return; }
+        // 关键：拿到一句就立刻停麦，AI 思考/朗读期间麦克风保持关闭
+        Speech.stopListen();
+        live.textContent=''; live.hidden=true;
+        setPhase('busy');
+        submitChat(t, ()=>{
+          // 朗读结束（或出错）→ 自动进入下一轮聆听，实现免按键连续对话
+          if(myRound!==round) return;
+          setTimeout(()=>{ if(myRound===round && phase==='busy') startListening(); }, 350);
+        });
+      }
+    });
+  }
+
+  function stopAll(){
+    round++;                 // 作废所有在途回调
+    Speech.stopListen();
+    Speech.cancel();
+    live.hidden = true; live.textContent='';
+    setPhase('idle');
+  }
+
   mic.onclick = ()=>{
-    listening = !listening;
-    mic.classList.toggle('listening', listening);
-    $('#composeHint').textContent = listening ? '正在听…说到一半停顿即会自动回复，我说话时你开口可打断' : '点击麦克风开始说话，再次点击结束 · 我说话时开口即可打断';
-    if(listening){
-      live.hidden = false;
-      Speech.listen({
-        continuous:true, lang:'en-US',
-        onLive:(t)=>{ live.textContent = t || '正在听…'; },
-        onFinal:(t)=>{ if(t){ live.textContent=''; submitChat(t); } }
-      });
-    } else {
-      Speech.stopListen();
-      live.hidden = true; live.textContent='';
-    }
+    if(phase==='idle') startListening();
+    else if(phase==='listening') stopAll();   // 听的时候点 = 主动结束
+    else { stopAll(); startListening(); }     // AI 说话时点 = 打断并立刻开口
   };
 }
 

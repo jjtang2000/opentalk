@@ -45,11 +45,14 @@ class MicListener(
         MediaRecorder.AudioSource.CAMCORDER,
     )
 
-    private val RMS_ACTIVE = 0.006f
-    private val MIN_TAIL_SEC = 1.0f
-    private val PARTIAL_EVERY_MS = 1200L
-    private val MAX_TAIL_SEC = 8.0f
-    private val MIN_FINAL_SEC = 0.35f
+    // 提高噪音门：环境底噪/电流声不再被当成"用户正在说话"，
+    // 也减少 partial 误触发导致的"正在听"假象与无意义识别。
+    private val RMS_ACTIVE = 0.02f
+    // 加快断句：说完到提交更快，缩短整体响应延迟。
+    private val MIN_TAIL_SEC = 0.7f
+    private val PARTIAL_EVERY_MS = 1500L
+    private val MAX_TAIL_SEC = 6.0f
+    private val MIN_FINAL_SEC = 0.30f
     private val TAIL_LIMIT = SAMPLE_RATE * 30
     private val SILENT_ALERT_WINDOWS = (4 * SAMPLE_RATE / 512)
 
@@ -137,7 +140,7 @@ class MicListener(
                 return false
             }
             frontStableRounds++
-            if (frontStableRounds < 8) return false
+            if (frontStableRounds < 4) return false
             if (vad.isSpeechDetected()) return false
             val seg: SpeechSegment = vad.front()
             vad.pop()
