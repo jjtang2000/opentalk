@@ -219,7 +219,7 @@ const Speech = {
     let i = 0;
     const tryNext = ()=>{
       if(token !== speakToken) return;             // 已被新的朗读/打断取代
-      if(i >= urls.length){ if(!ttsWarned){ toast('朗读失败：网络不可用，请检查网络'); ttsWarned=true; } return; }
+      if(i >= urls.length){ if(!ttsWarned){ toast('朗读失败：网络不可用，请检查网络'); ttsWarned=true; } fireDone(token); return; }
       const url = urls[i++];
       try{
         stopNet();
@@ -513,7 +513,7 @@ function setupChat(){
     mic.classList.toggle('listening', p==='listening');
     if(p==='listening') hint.textContent = '正在听…说完停一下我就回复 · 我说话时点麦克风可打断';
     else if(p==='busy') hint.textContent = '思考中… （点麦克风可打断）';
-    else hint.textContent = '点击麦克风开始说话 · 我说话时点麦克风可打断';
+    else hint.textContent = '点击麦克风开始说话 · 说完我会回复，不会自动开麦';
   }
 
   function startListening(){
@@ -532,9 +532,11 @@ function setupChat(){
         live.textContent=''; live.hidden=true;
         setPhase('busy');
         submitChat(t, ()=>{
-          // 朗读结束（或出错）→ 自动进入下一轮聆听，实现免按键连续对话
+          // 朗读结束（或出错）→ 回到 idle，不自动开麦。
+          // 上一版在这里自动 startListening，导致“不说话也一直默认在听”。
           if(myRound!==round) return;
-          setTimeout(()=>{ if(myRound===round && phase==='busy') startListening(); }, 350);
+          setPhase('idle');
+          live.hidden = true; live.textContent='';
         });
       }
     });

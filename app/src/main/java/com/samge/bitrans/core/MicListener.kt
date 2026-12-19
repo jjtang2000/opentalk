@@ -47,12 +47,12 @@ class MicListener(
 
     // 提高噪音门：环境底噪/电流声不再被当成"用户正在说话"，
     // 也减少 partial 误触发导致的"正在听"假象与无意义识别。
-    private val RMS_ACTIVE = 0.02f
+    private val RMS_ACTIVE = 0.03f
     // 加快断句：说完到提交更快，缩短整体响应延迟。
     private val MIN_TAIL_SEC = 0.7f
     private val PARTIAL_EVERY_MS = 1500L
     private val MAX_TAIL_SEC = 6.0f
-    private val MIN_FINAL_SEC = 0.30f
+    private val MIN_FINAL_SEC = 0.45f
     private val TAIL_LIMIT = SAMPLE_RATE * 30
     private val SILENT_ALERT_WINDOWS = (4 * SAMPLE_RATE / 512)
 
@@ -126,6 +126,12 @@ class MicListener(
 
         fun tailStart(): Long = totalSamples - tail.size
 
+        fun rms(a: FloatArray): Float {
+            var s = 0.0
+            for (v in a) s += v.toDouble() * v
+            return kotlin.math.sqrt(s / a.size).toFloat()
+        }
+
         fun dropCommitted() {
             val over = (committed - tailStart()).toInt()
             if (over > 0) repeat(over.coerceAtMost(tail.size)) { tail.removeFirst() }
@@ -140,7 +146,7 @@ class MicListener(
                 return false
             }
             frontStableRounds++
-            if (frontStableRounds < 4) return false
+            if (frontStableRounds < 5) return false
             if (vad.isSpeechDetected()) return false
             val seg: SpeechSegment = vad.front()
             vad.pop()
@@ -150,7 +156,7 @@ class MicListener(
             val overlap = (committed - seg.start).toInt()
             if (overlap < seg.samples.size) {
                 val fresh = if (overlap > 0) seg.samples.copyOfRange(overlap, seg.samples.size) else seg.samples
-                if (fresh.size >= (MIN_FINAL_SEC * SAMPLE_RATE).toInt()) {
+                if (fresh.size >= (MIN_FINAL_SEC * SAMPLE_RATE).toInt() && rms(fresh) >= RMS_ACTIVE) {
                     onSegment(fresh, seg.start / SAMPLE_RATE.toFloat())
                 }
             }
@@ -196,7 +202,7 @@ class MicListener(
                 val arr = FloatArray(tail.size)
                 var k = 0
                 for (v in tail) arr[k++] = v
-                if (arr.size >= (MIN_FINAL_SEC * SAMPLE_RATE).toInt()) {
+                if (arr.size >= (MIN_FINAL_SEC * SAMPLE_RATE).toInt() && rms(arr) >= RMS_ACTIVE) {
                     onSegment(arr, tailStart() / SAMPLE_RATE.toFloat())
                 }
                 committed = totalSamples
