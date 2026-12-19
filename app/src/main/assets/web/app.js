@@ -482,6 +482,11 @@ async function submitChat(text, onDone){
   }
 }
 
+// 陪练静默超时：自动开麦后若 8 秒没有任何有效语音，自动退回待机，
+// 避免麦克风一直空开造成"默认我在说话"的错觉和无谓耗电。
+let chatSilenceTimer = null;
+function clearChatSilence(){ if(chatSilenceTimer){ clearTimeout(chatSilenceTimer); chatSilenceTimer=null; } }
+
 function setupChat(){
   $$('#chatTopic .chip').forEach(c=>{
     c.onclick = ()=>{
@@ -507,13 +512,27 @@ function setupChat(){
   let phase = 'idle';
   let round = 0;                       // 轮次令牌，防止迟到的回调串到新一轮
   const mic = $('#chatMicBtn'), live = $('#liveTranscript'), hint = $('#composeHint');
+  const SILENCE_MS = 8000;             // 自动开麦后 8 秒没人说话就退回待机
 
   function setPhase(p){
     phase = p;
     mic.classList.toggle('listening', p==='listening');
     if(p==='listening') hint.textContent = '正在听…说完停一下我就回复 · 我说话时点麦克风可打断';
     else if(p==='busy') hint.textContent = '思考中… （点麦克风可打断）';
-    else hint.textContent = '点击麦克风开始说话 · 说完我会回复，不会自动开麦';
+    else hint.textContent = '点击麦克风开始说话 · 说完我会自动继续听';
+  }
+
+  function armSilence(myRound){
+    clearChatSilence();
+    chatSilenceTimer = setTimeout(()=>{
+      if(myRound===round && phase==='listening'){
+        // 说了第一句后 AI 答完自动开麦，但用户 8 秒没再开口 → 退回待机
+        round++;
+        Speech.stopListen();
+        live.hidden = true; live.textContent='';
+        setPhase('idle');
+      }
+    }, SILENCE_MS);
   }
 
   function startListening(){
@@ -521,22 +540,27 @@ function setupChat(){
     setPhase('listening');
     live.hidden = false;
     live.textContent = '正在听…';
+    armSilence(myRound);
     Speech.listen({
       continuous:true, lang:'en-US',
-      onLive:(t)=>{ if(phase==='listening' && myRound===round) live.textContent = t || '正在听…'; },
+      onLive:(t)=>{
+        if(phase!=='listening' || myRound!==round) return;
+        live.textContent = t || '正在听…';
+        if(t && t.trim()) armSilence(myRound);   // 有人声就重置静默计时
+      },
       onFinal:(t)=>{
         if(myRound!==round || phase!=='listening') return;
-        if(!t || !t.trim()){ live.textContent='正在听…'; return; }
+        clearChatSilence();
+        if(!t || !t.trim()){ live.textContent='正在听…'; armSilence(myRound); return; }
         // 关键：拿到一句就立刻停麦，AI 思考/朗读期间麦克风保持关闭
         Speech.stopListen();
         live.textContent=''; live.hidden=true;
         setPhase('busy');
         submitChat(t, ()=>{
-          // 朗读结束（或出错）→ 回到 idle，不自动开麦。
-          // 上一版在这里自动 startListening，导致“不说话也一直默认在听”。
+          // 朗读结束（或出错）→ 延迟 600ms 自动重新开麦，等扬声器尾音散掉。
+          // 这样实现"说完 → AI 答 → 答完继续听"，但朗读期间始终关麦，无回声环。
           if(myRound!==round) return;
-          setPhase('idle');
-          live.hidden = true; live.textContent='';
+          setTimeout(()=>{ if(myRound===round && phase==='busy') startListening(); }, 600);
         });
       }
     });
@@ -544,6 +568,7 @@ function setupChat(){
 
   function stopAll(){
     round++;                 // 作废所有在途回调
+    clearChatSilence();
     Speech.stopListen();
     Speech.cancel();
     live.hidden = true; live.textContent='';
@@ -1003,6 +1028,7 @@ function setPage(name){
     $('#transMicLabel').textContent='开始同传';
     $('#liveTransBar').hidden=true; $('#liveText').classList.remove('blink');
   }
+  if(leaving==='chat' && name!=='chat'){ clearChatSilence(); }  // 离开陪练页取消静默计时
   if(name!=='chat' && name!=='translate'){ Speech.stopListen(); }
   if(name!=='scene-room') $('#sceneRoom').hidden=true;
 }
