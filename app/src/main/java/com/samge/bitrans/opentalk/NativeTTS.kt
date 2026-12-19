@@ -110,12 +110,43 @@ class NativeTTS(
         } catch (_: Exception) { "missing" }
     }
 
+    /** Human-readable diagnostic string, surfaced in the app so failures are never silent. */
+    @JavascriptInterface
+    fun diagnose(): String {
+        if (!ready) return "引擎未就绪(初始化码=$initCode)"
+        val t = tts ?: return "引擎对象为空"
+        return try {
+            val vs = t.voices
+            val n = vs?.size ?: 0
+            val en = vs?.firstOrNull { it.language?.lowercase()?.startsWith("en") == true }
+            val zh = vs?.firstOrNull { it.language?.lowercase()?.startsWith("zh") == true }
+            "引擎就绪，语音包 $n 个，英文=${en?.name ?: "无"}，中文=${zh?.name ?: "无"}"
+        } catch (e: Exception) {
+            "诊断异常：${e.message}"
+        }
+    }
+
     @JavascriptInterface
     fun speak(text: String, lang: String, rate: Double): Boolean {
         if (!ready || text.isBlank()) return false
         val t = tts ?: return false
         return try {
-            t.language = localeOf(lang)
+            val target = localeOf(lang)
+            // Explicitly pick a voice matching the requested language. Some OPPO
+            // engines report LANG_AVAILABLE but keep a Chinese voice selected,
+            // which produces silence (or Chinese pronunciation) for English text.
+            val prefix = when {
+                lang.startsWith("zh", true) -> "zh"
+                lang.startsWith("ja", true) -> "ja"
+                lang.startsWith("ko", true) -> "ko"
+                else -> "en"
+            }
+            var picked = false
+            try {
+                val v = t.voices?.firstOrNull { it.language?.lowercase()?.startsWith(prefix) == true }
+                if (v != null) { t.setVoice(v); picked = true }
+            } catch (_: Exception) {}
+            if (!picked) t.language = target
             val id = "utt_${seq++}"
             val params = android.os.Bundle().apply {
                 putFloat("rate", rate.coerceIn(0.1, 3.0).toFloat())

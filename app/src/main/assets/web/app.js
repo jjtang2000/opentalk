@@ -192,15 +192,19 @@ const Speech = {
 
   // 系统 TTS 引擎初始化是异步的；页面刚加载时可能还没 ready，
   // 这里在真正朗读时再检查，并在短暂未就绪时重试一次。
-  function withTts(fn){
+  function withTts(fn, tries){
+    tries = tries || 0;
     try{
       if(T.ready()) { fn(); return; }
     }catch(e){}
-    // 引擎还在初始化，稍等再试一次
-    setTimeout(()=>{
-      try{ if(T.ready()) fn(); }
-      catch(e){ toast('语音朗读不可用'); }
-    }, 600);
+    // 引擎还在初始化，多给几次机会（最多约 2 秒），别静默失败
+    if(tries < 4){
+      setTimeout(()=>withTts(fn, tries+1), 500);
+    }else{
+      let d='';
+      try{ d = T.diagnose ? T.diagnose() : ''; }catch(e){}
+      toast('语音引擎未就绪'+(d?('：'+d):''));
+    }
   }
 
   Speech.speak = function(text, lang='en-US'){
@@ -209,9 +213,11 @@ const Speech = {
     try{
       // 先确认语音包是否可用；缺英文包时给出可操作的提示
       const status = T.voiceStatus ? T.voiceStatus(lang) : 'ok';
-      if(status === 'no-data'){
+      if(status === 'no-data' || status === 'missing'){
         if(!ttsWarned){
-          toast('系统缺少语音包：请在手机设置中安装"语音朗读/文字转语音"引擎');
+          let d='';
+          try{ d = T.diagnose ? T.diagnose() : ''; }catch(e){}
+          toast('系统英文语音包不可用：'+(d||'请在手机设置中安装文字转语音引擎的英文语音包'));
           ttsWarned = true;
         }
         return;
@@ -221,7 +227,7 @@ const Speech = {
       try{
         const ok = T.speak(text, lang, state.rate || 1);
         if(ok === false) toast('语音朗读失败，请重试');
-      }catch(e){ toast('语音朗读失败'); }
+      }catch(e){ toast('语音朗读失败：'+(e.message||e)); }
     });
   };
 
@@ -949,6 +955,43 @@ function setupSettings(){
     toast(ok?'✅ 本地 Ollama 已连接，可作翻译备选':'❌ 未连接：请确认 Ollama 已启动且地址正确');
   };
   $('#rateRange').oninput=e=>{ state.rate=parseFloat(e.target.value); $('#rateVal').textContent=state.rate.toFixed(1); localStorage.setItem('ot_rate',state.rate); };
+  setupAudioTest();
+}
+
+/* ---------- 语音自检（麦克风 / 识别 / 朗读） ---------- */
+function setupAudioTest(){
+  const out=$('#audioTestResult');
+  const show=(html)=>{ if(out){ out.innerHTML=html; out.hidden=false; } };
+  const micBtn=$('#testMicBtn'), asrBtn=$('#testAsrBtn'), ttsBtn=$('#testTtsBtn');
+
+  if(micBtn) micBtn.onclick=async()=>{
+    show('正在请求麦克风权限…');
+    try{
+      const s=await navigator.mediaDevices.getUserMedia({audio:true});
+      s.getTracks().forEach(t=>t.stop());
+      show('✅ 麦克风正常，可以录音');
+    }catch(e){ show('❌ 麦克风不可用：'+(e.message||e.name)); }
+  };
+
+  if(ttsBtn) ttsBtn.onclick=()=>{
+    let diag='';
+    try{ diag = window.NativeTTS && NativeTTS.diagnose ? NativeTTS.diagnose() : '浏览器模式（无原生语音桥）'; }catch(e){ diag='诊断读取失败：'+e.message; }
+    show('朗读引擎：<b>'+diag+'</b><br>正在试读一句英文…');
+    try{
+      Speech.speak('Hello, this is a voice test. 你能听到我吗？','en-US');
+      setTimeout(()=>{ show('朗读引擎：<b>'+diag+'</b><br>如果刚才没出声，请把上面这行诊断文字发给我。'); }, 1800);
+    }catch(e){ show('朗读调用失败：'+(e.message||e)); }
+  };
+
+  if(asrBtn) asrBtn.onclick=()=>{
+    show('请对着手机说一句中文或英文…');
+    let got=false;
+    try{
+      Speech.listen({continuous:false,
+        onFinal:(text)=>{ got=true; show('✅ 识别到：'+(text||'（空）')); },
+        onEnd:()=>{ if(!got) setTimeout(()=>{ if(!got) show('❌ 没识别到内容：请确认已允许麦克风权限、且离线模型已下载'); }, 800); }});
+    }catch(e){ show('识别启动失败：'+(e.message||e)); }
+  };
 }
 
 /* ---------- 启动 ---------- */
